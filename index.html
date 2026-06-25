@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PLAY AND WIN WITH SCC MARIO FLAP</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #5c94fc;
+            font-family: 'Arial', sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            color: #fff;
+        }
+
+        h1 {
+            text-shadow: 3px 3px #000;
+            margin-bottom: 10px;
+            text-align: center;
+            font-size: 28px;
+        }
+
+        #game-container {
+            position: relative;
+            width: 400px;
+            height: 600px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            border: 4px solid #000;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            background: #5c94fc;
+        }
+
+        /* UI Overlays */
+        .overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            box-sizing: border-box;
+            padding: 20px;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        form {
+            display: flex;
+            flex-direction: column;
+            width: 80%;
+        }
+
+        label {
+            margin-top: 10px;
+            font-weight: bold;
+            color: #f7d117;
+        }
+
+        input {
+            padding: 10px;
+            margin-top: 5px;
+            border: 2px solid #000;
+            border-radius: 5px;
+            font-size: 16px;
+        }
+
+        button {
+            margin-top: 20px;
+            padding: 12px;
+            background-color: #e52521;
+            color: white;
+            border: 3px solid #fff;
+            border-radius: 5px;
+            font-size: 18px;
+            font-weight: bold;
+            cursor: pointer;
+            text-shadow: 1px 1px #000;
+            box-shadow: 0 4px #990000;
+        }
+
+        button:active {
+            transform: translateY(4px);
+            box-shadow: 0 0 #990000;
+        }
+
+        #countdown {
+            font-size: 80px;
+            color: #f7d117;
+            text-shadow: 4px 4px #000;
+            animation: pulse 1s infinite;
+        }
+
+        #game-over-screen h2 {
+            color: #e52521;
+            font-size: 36px;
+            text-shadow: 2px 2px #000;
+            margin-bottom: 5px;
+        }
+
+        /* Admin / Data section below game */
+        #admin-panel {
+            margin-top: 20px;
+            width: 400px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .admin-btn {
+            background-color: #43a047;
+            font-size: 14px;
+            padding: 8px 15px;
+        }
+
+        #leaderboard-list {
+            list-style: none;
+            padding: 0;
+            width: 80%;
+            max-height: 150px;
+            overflow-y: auto;
+            margin: 10px 0;
+        }
+
+        #leaderboard-list li {
+            background: #333;
+            padding: 8px;
+            margin-top: 5px;
+            border-radius: 4px;
+            display: flex;
+            justify-content: space-between;
+            border: 1px solid #555;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.2); }
+            100% { transform: scale(1); }
+        }
+    </style>
+</head>
+<body>
+
+    <h1>PLAY AND WIN WITH SCC MARIO FLAP</h1>
+
+    <div id="game-container">
+        <canvas id="gameCanvas" width="400" height="600"></canvas>
+
+        <div id="registration-screen" class="overlay">
+            <h3 style="color: #f7d117; text-align:center;">ENTER VISITOR DETAILS TO PLAY</h3>
+            <form id="regForm">
+                <label>Name:</label>
+                <input type="text" id="pName" required placeholder="Mario Smith">
+                
+                <label>Phone Number:</label>
+                <input type="tel" id="pPhone" required placeholder="0123456789">
+                
+                <label>Workplace:</label>
+                <input type="text" id="pWork" required placeholder="SCC Corp">
+                
+                <button type="submit">START CHALLENGE</button>
+            </form>
+        </div>
+
+        <div id="countdown-screen" class="overlay hidden">
+            <div id="countdown">5</div>
+        </div>
+
+        <div id="game-over-screen" class="overlay hidden">
+            <h2>GAME OVER</h2>
+            <p id="final-score" style="font-size: 20px; margin: 5px 0;">Score: 0</p>
+            
+            <h3 style="color: #f7d117; margin-top: 15px;">TOP LEADERBOARD</h3>
+            <ul id="leaderboard-list"></ul>
+
+            <button id="resetBtn">NEXT PLAYER / RESET</button>
+        </div>
+    </div>
+
+    <div id="admin-panel">
+        <button class="admin-btn" onclick="exportCSV()">📥 Export Visitor Data (CSV)</button>
+        <button class="admin-btn" style="background-color: #e52521;" onclick="clearData()">🗑️ Clear Data</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+
+        // Game States
+        let gameState = "REGISTRATION"; // REGISTRATION, COUNTDOWN, PLAYING, GAMEOVER
+
+        // Global Data Arrays (Stored in LocalStorage to persist refresh)
+        let visitorData = JSON.parse(localStorage.getItem("scc_mario_data")) || [];
+        let currentPlayer = null;
+
+        // Game Variables
+        let mario, pipes, score, lives, frameCount, loopId;
+        const gravity = 0.25;
+        const jump = -5.5;
+        const pipeSpeed = 2;
+        const pipeGap = 140;
+
+        // Elements
+        const regScreen = document.getElementById("registration-screen");
+        const countdownScreen = document.getElementById("countdown-screen");
+        const gameOverScreen = document.getElementById("game-over-screen");
+        const countdownText = document.getElementById("countdown");
+        const regForm = document.getElementById("regForm");
+        const resetBtn = document.getElementById("resetBtn");
+        const finalScoreText = document.getElementById("final-score");
+        const leaderboardList = document.getElementById("leaderboard-list");
+
+        // --- FORM SUBMISSION ---
+        regForm.addEventListener("submit", function(e) {
+            e.preventDefault();
+            currentPlayer = {
+                name: document.getElementById("pName").value,
+                phone: document.getElementById("pPhone").value,
+                workplace: document.getElementById("pWork").value,
+                score: 0,
+                date: new Date().toLocaleDateString()
+            };
+            regScreen.classList.add("hidden");
+            startCountdown();
+        });
+
+        // --- COUNTDOWN SYSTEM ---
+        function startCountdown() {
+            gameState = "COUNTDOWN";
+            countdownScreen.classList.remove("hidden");
+            let count = 5;
+            countdownText.innerText = count;
+            
+            let interval = setInterval(() => {
+                count--;
+                if (count > 0) {
+                    countdownText.innerText = count;
+                } else {
+                    clearInterval(interval);
+                    countdownScreen.classList.add("hidden");
+                    initGame();
+                }
+            }, 1000);
+        }
+
+        // --- INITIALIZE GAME GAMEPLAY ---
+        function initGame() {
+            gameState = "PLAYING";
+            lives = 3;
+            score = 0;
+            pipes = [];
+            frameCount = 0;
+            
+            mario = {
+                x: 50,
+                y: 200,
+                w: 34,
+                h: 40,
+                velocity: 0
+            };
+            
+            spawnPipe();
+            if(loopId) cancelAnimationFrame(loopId);
+            gameLoop();
+        }
+
+        function spawnPipe() {
+            let minHeight = 50;
+            let maxHeight = canvas.height - pipeGap - 100;
+            let topHeight = Math.floor(Math.random() * (maxHeight - minHeight + 1) + minHeight);
+            
+            pipes.push({
+                x: canvas.width,
+                top: topHeight,
+                bottom: canvas.height - topHeight - pipeGap,
+                passed: false
+            });
+        }
+
+        // --- CONTROLS ---
+        window.addEventListener("keydown", (e) => {
+            if (e.code === "Space" && gameState === "PLAYING") {
+                mario.velocity = jump;
+            }
+        });
+        canvas.addEventListener("touchstart", () => {
+            if (gameState === "PLAYING") mario.velocity = jump;
+        });
+
+        // --- MAIN GAME LOOP ---
+        function gameLoop() {
+            if (gameState !== "PLAYING") return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            frameCount++;
+
+            // Draw Background elements (Mario Style Clouds/Bushes simulation)
+            ctx.fillStyle = "#4a7511"; // Ground
+            ctx.fillRect(0, canvas.height - 40, canvas.width, 40);
+            ctx.fillStyle = "#d88838"; // Ground Dirt border
+            ctx.fillRect(0, canvas.height - 40, canvas.width, 4);
+
+            // Mario movement
+            mario.velocity += gravity;
+            mario.y += mario.velocity;
+
+            // Ceiling and Floor boundaries
+            if (mario.y < 0) { mario.y = 0; mario.velocity = 0; }
+            if (mario.y + mario.h > canvas.height - 40) {
+                loseLife();
+            }
+
+            // Draw Cute Mario (Procedural Pixel Art representation)
+            ctx.fillStyle = "#e52521"; // Red Cap & Shirt
+            ctx.fillRect(mario.x, mario.y, mario.w, 18); 
+            ctx.fillStyle = "#002080"; // Blue Overalls
+            ctx.fillRect(mario.x + 4, mario.y + 18, mario.w - 8, 16);
+            ctx.fillStyle = "#fbd3a1"; // Skin Face
+            ctx.fillRect(mario.x + 10, mario.y + 6, 20, 10);
+            ctx.fillStyle = "#000000"; // Moustache / Eye
+            ctx.fillRect(mario.x + 22, mario.y + 10, 8, 3);
+            ctx.fillRect(mario.x + 20, mario.y + 6, 3, 3);
+            ctx.fillStyle = "#f7d117"; // Yellow Shoes / Buttons
+            ctx.fillRect(mario.x + 2, mario.y + 34, 12, 6);
+            ctx.fillRect(mario.x + 20, mario.y + 34, 12, 6);
+
+            // Pipes handler
+            if (frameCount % 130 === 0) spawnPipe();
+
+            for (let i = pipes.length - 1; i >= 0; i--) {
+                let p = pipes[i];
+                p.x -= pipeSpeed;
+
+                // Draw Mario-style Green Pipes
+                ctx.fillStyle = "#73c718";
+                ctx.strokeStyle = "#000";
+                ctx.lineWidth = 3;
+                
+                // Top Pipe
+                ctx.fillRect(p.x, 0, 60, p.top);
+                ctx.strokeRect(p.x, 0, 60, p.top);
+                ctx.fillStyle = "#499405"; // Pipe rim accent
+                ctx.fillRect(p.x + 50, 0, 10, p.top);
+
+                // Bottom Pipe
+                ctx.fillStyle = "#73c718";
+                ctx.fillRect(p.x, canvas.height - p.bottom, 60, p.bottom);
+                ctx.strokeRect(p.x, canvas.height - p.bottom, 60, p.bottom);
+                ctx.fillStyle = "#499405";
+                ctx.fillRect(p.x + 50, canvas.height - p.bottom, 10, p.bottom);
+
+                // Check Collisions
+                if (
+                    mario.x < p.x + 60 &&
+                    mario.x + mario.w > p.x &&
+                    (mario.y < p.top || mario.y + mario.h > canvas.height - p.bottom)
+                ) {
+                    loseLife();
+                }
+
+                // Track Score
+                if (!p.passed && p.x + 30 < mario.x) {
+                    score++;
+                    p.passed = true;
+                }
+
+                // Remove offscreen pipes
+                if (p.x < -60) pipes.splice(i, 1);
+            }
+
+            // Draw HUD Info (Score & Lives)
+            ctx.fillStyle = "#000";
+            ctx.font = "bold 20px Arial";
+            ctx.fillText(`SCORE: ${score}`, 20, 35);
+            
+            ctx.fillStyle = "#e52521";
+            ctx.fillText(`LIVES: ${"❤️".repeat(lives)}`, canvas.width - 130, 35);
+
+            loopId = requestAnimationFrame(gameLoop);
+        }
+
+        // --- LIFE MANAGEMENT ---
+        function loseLife() {
+            lives--;
+            if (lives <= 0) {
+                gameOver();
+            } else {
+                // Soft reset position after losing a life
+                mario.y = 200;
+                mario.velocity = 0;
+                pipes = [];
+                spawnPipe();
+            }
+        }
+
+        // --- GAME OVER & LEADERBOARD HANDLING ---
+        function gameOver() {
+            gameState = "GAMEOVER";
+            cancelAnimationFrame(loopId);
+
+            currentPlayer.score = score;
+            visitorData.push(currentPlayer);
+            localStorage.setItem("scc_mario_data", JSON.stringify(visitorData));
+
+            finalScoreText.innerText = `Player: ${currentPlayer.name} | Final Score: ${score}`;
+            updateLeaderboardDisplay();
+            
+            gameOverScreen.classList.remove("hidden");
+        }
+
+        function updateLeaderboardDisplay() {
+            leaderboardList.innerHTML = "";
+            // Sort visitors by highest score
+            let sorted = [...visitorData].sort((a, b) => b.score - a.score).slice(0, 5);
+            
+            sorted.forEach((player, idx) => {
+                let li = document.createElement("li");
+                li.innerHTML = `<span>${idx + 1}. ${player.name} (${player.workplace})</span> <strong>${player.score} pts</strong>`;
+                leaderboardList.appendChild(li);
+            });
+        }
+
+        // --- RESET BUTTON CLICKED ---
+        resetBtn.addEventListener("click", () => {
+            gameOverScreen.classList.add("hidden");
+            regForm.reset();
+            regScreen.classList.remove("hidden");
+            gameState = "REGISTRATION";
+            
+            // Clear canvas viewport
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        });
+
+        // --- ADMIN: EXPORT CSV FUNCTIONALITY ---
+        function exportCSV() {
+            if(visitorData.length === 0) {
+                alert("No visitor data collected yet!");
+                return;
+            }
+
+            let csvContent = "data:text/csv;charset=utf-8,";
+            csvContent += "Date,Name,Phone Number,Workplace,Score\n";
+
+            visitorData.forEach(user => {
+                let row = `"${user.date}","${user.name}","${user.phone}","${user.workplace}",${user.score}`;
+                csvContent += row + "\n";
+            });
+
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", "scc_mario_flap_visitors.csv");
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        function clearData() {
+            if(confirm("Are you sure you want to delete all visitor logs?")) {
+                localStorage.removeItem("scc_mario_data");
+                visitorData = [];
+                updateLeaderboardDisplay();
+                alert("Data cleared.");
+            }
+        }
+    </script>
+</body>
+</html>
